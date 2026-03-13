@@ -1,0 +1,341 @@
+{
+  "title": "Project Roadmap",
+  "description": "Phased development plan from concept to FPGA deployment and evaluation.",
+  "phases": [
+    {
+      "id": 0,
+      "name": "Repository & Tooling Setup",
+      "goal": "Create a clean, reproducible environment for hardware and software development.",
+      "tasks": [
+        {
+          "id": "0.1",
+          "title": "Choose primary FPGA board",
+          "steps": [
+            "Decide initial target (e.g., PYNQ vs ZedBoard vs Zybo).",
+            "Capture board-specific constraints: available BRAM, DSP blocks, clocking resources."
+          ]
+        },
+        {
+          "id": "0.2",
+          "title": "Initialize project structure",
+          "steps": [
+            "Create base directories: rtl/, sim/, sw/, docs/.",
+            "Add initial README.md, roadmap.md, and context.md."
+          ]
+        },
+        {
+          "id": "0.3",
+          "title": "Toolchain and versions",
+          "steps": [
+            "Fix and document Vivado version and any other tools (ModelSim/xsim, Python, etc.).",
+            "Create a minimal requirements.txt or environment spec for Python utilities."
+          ]
+        },
+        {
+          "id": "0.4",
+          "title": "CI / basic checks (optional but recommended)",
+          "steps": [
+            "Set up basic scripts for linting/formatting RTL (if desired).",
+            "Set up a minimal simulation as a sanity test."
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1,
+      "name": "Algorithm & Model Definition (Software Level)",
+      "goal": "Lock down the ML model, quantization scheme, and reference behavior before committing to RTL.",
+      "tasks": [
+        {
+          "id": "1.1",
+          "title": "Dataset & feature definition",
+          "steps": [
+            "Collect or mock PPG/vital-sign data for normal, tachycardia, bradycardia, and hypoxia.",
+            "Implement feature extraction in Python: HR, HRV, SpO2, RR interval, pulse amplitude, motion noise level."
+          ]
+        },
+        {
+          "id": "1.2",
+          "title": "MLP model training",
+          "steps": [
+            "Implement MLP (6 → 32 → 4) in a framework (PyTorch, TensorFlow, or NumPy).",
+            "Train on the dataset and evaluate accuracy and confusion matrix."
+          ]
+        },
+        {
+          "id": "1.3",
+          "title": "Quantization strategy",
+          "steps": [
+            "Define fixed-point format (e.g., signed INT8 with chosen Q format).",
+            "Quantize weights, biases, and activations; measure accuracy drop.",
+            "Export quantized parameters to hardware-friendly files (.mem, .hex, or custom)."
+          ]
+        },
+        {
+          "id": "1.4",
+          "title": "Reference implementation",
+          "steps": [
+            "Write a golden Python reference using fixed-point math matching the planned RTL.",
+            "Produce expected outputs for a set of test vectors and save them as a test corpus."
+          ]
+        }
+      ],
+      "exitCriteria": [
+        "Trained and quantized MLP with acceptable accuracy.",
+        "Fixed-point format frozen.",
+        "Stable reference implementation and test corpus."
+      ]
+    },
+    {
+      "id": 2,
+      "name": "RTL MLP Accelerator",
+      "goal": "Implement and verify the MLP accelerator RTL (without ASCON or feature extraction).",
+      "tasks": [
+        {
+          "id": "2.1",
+          "title": "Define MLP hardware interface",
+          "steps": [
+            "Decide on input/output protocol (e.g., valid/ready handshake or AXI-Stream-like).",
+            "Define configuration parameters: number of inputs/outputs, parallelism P ∈ {1, 4, 8}."
+          ]
+        },
+        {
+          "id": "2.2",
+          "title": "Implement core MAC unit",
+          "steps": [
+            "Write Verilog RTL for a multiply–accumulate unit supporting INT8 operands and proper accumulator width.",
+            "Parameterize the MAC unit for reuse across layers."
+          ]
+        },
+        {
+          "id": "2.3",
+          "title": "Implement MAC array with configurable parallelism",
+          "steps": [
+            "Design MAC array and scheduler for P = 1 (minimal hardware, maximum cycles).",
+            "Extend design for P = 4 and P = 8 for higher throughput.",
+            "Analyze resource–latency trade-offs."
+          ]
+        },
+        {
+          "id": "2.4",
+          "title": "Implement layers and control",
+          "steps": [
+            "Implement dense layer module reading inputs and weights from BRAM, performing MAC, adding bias, and applying activation.",
+            "Create top-level MLP module connecting layer 1 and layer 2 and managing intermediate activations."
+          ]
+        },
+        {
+          "id": "2.5",
+          "title": "Comparator and classification",
+          "steps": [
+            "Implement argmax module over 4 outputs.",
+            "Define encoding for classes: normal, tachycardia, bradycardia, hypoxia."
+          ]
+        },
+        {
+          "id": "2.6",
+          "title": "Testbench and verification",
+          "steps": [
+            "Build a SystemVerilog/Verilog testbench that feeds canonical test vectors from Phase 1 into the RTL.",
+            "Check outputs bit-for-bit against the Python fixed-point reference.",
+            "Simulate for P = 1, P = 4, and P = 8."
+          ]
+        }
+      ],
+      "exitCriteria": [
+        "RTL MLP accelerator passes testbench against golden reference for all P configurations.",
+        "Basic resource and timing estimates from synthesis for the chosen FPGA."
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Feature Extraction & Early Anomaly Gate",
+      "goal": "Move feature extraction logic and the early anomaly gate into hardware.",
+      "tasks": [
+        {
+          "id": "3.1",
+          "title": "Hardware-friendly feature extraction spec",
+          "steps": [
+            "Translate Python feature extraction into low-complexity, fixed-point, streaming operations.",
+            "Define windowing strategy (e.g., number of samples per feature vector)."
+          ]
+        },
+        {
+          "id": "3.2",
+          "title": "RTL feature extraction",
+          "steps": [
+            "Implement modules that accept a stream of raw PPG samples.",
+            "Maintain required state (counters, min/max, averages, etc.).",
+            "Emit the 6-feature vector when ready."
+          ]
+        },
+        {
+          "id": "3.3",
+          "title": "Early anomaly detection gate",
+          "steps": [
+            "Implement threshold-based gate (e.g., 60 ≤ HR ≤ 100, SpO2 > 95, HRV stability).",
+            "Bypass MLP and output NORMAL when all conditions are satisfied.",
+            "Forward feature vector to MLP accelerator otherwise."
+          ]
+        },
+        {
+          "id": "3.4",
+          "title": "Verification",
+          "steps": [
+            "Create testbench generating realistic or synthetic PPG waveforms.",
+            "Verify feature values vs Python reference within tolerance.",
+            "Verify early gate decisions and end-to-end behavior when combined with MLP."
+          ]
+        }
+      ],
+      "exitCriteria": [
+        "Feature extraction + early gate RTL matches software reference on representative signals.",
+        "Demonstrable reduction in MLP invocations when signals are clearly normal."
+      ]
+    },
+    {
+      "id": 4,
+      "name": "ASCON-128 Security Integration",
+      "goal": "Integrate ASCON-128 AEAD cores so that all external data is encrypted.",
+      "tasks": [
+        {
+          "id": "4.1",
+          "title": "ASCON-128 core selection/design",
+          "steps": [
+            "Decide whether to use an existing open-source ASCON-128 RTL core or implement a custom lightweight variant.",
+            "Validate licensing and suitability for academic/competition use."
+          ]
+        },
+        {
+          "id": "4.2",
+          "title": "ASCON interface definition",
+          "steps": [
+            "Define how encrypted data enters and leaves the FPGA (streaming vs memory-mapped).",
+            "Define key and nonce management (fixed for demo vs configurable).",
+            "Define interfaces between decrypt core → feature extraction and MLP/classification → encrypt core."
+          ]
+        },
+        {
+          "id": "4.3",
+          "title": "Integrate decrypt → pipeline → encrypt",
+          "steps": [
+            "Connect blocks: encrypted input → ASCON decrypt → feature extraction → early gate → MLP accelerator → ASCON encrypt → encrypted output."
+          ]
+        },
+        {
+          "id": "4.4",
+          "title": "Security verification (functional)",
+          "steps": [
+            "Create software harness (Python or C) running ASCON in software as golden reference.",
+            "Verify that RTL decrypt/encrypt behavior matches software reference."
+          ]
+        }
+      ],
+      "exitCriteria": [
+        "ASCON-128 cores correctly encrypt and decrypt data in testbench.",
+        "Full pipeline can be fed with encrypted input and produce encrypted output matching software reference."
+      ]
+    },
+    {
+      "id": 5,
+      "name": "SoC Integration & Firmware (Board Bring-Up)",
+      "goal": "Run the complete design on real FPGA hardware with a simple host/firmware interface.",
+      "tasks": [
+        {
+          "id": "5.1",
+          "title": "SoC integration strategy",
+          "steps": [
+            "Decide integration style: PL-only accelerator driven by a soft/hard CPU (e.g., Zynq PS) or a custom interface to PC over UART/Ethernet."
+          ]
+        },
+        {
+          "id": "5.2",
+          "title": "RTL top-level for board",
+          "steps": [
+            "Wrap the pipeline in a board-specific top module with clock/reset generation.",
+            "Connect AXI/AXI-Stream/custom bus to the processing system.",
+            "Provide on-chip BRAM/ROM for weights and test vectors if needed."
+          ]
+        },
+        {
+          "id": "5.3",
+          "title": "Firmware / host code",
+          "steps": [
+            "Implement host software to load keys/nonces.",
+            "Send encrypted data to the FPGA and read encrypted diagnosis results.",
+            "Decrypt/print results for user or feed to an application."
+          ]
+        },
+        {
+          "id": "5.4",
+          "title": "On-board testing",
+          "steps": [
+            "Run end-to-end tests pushing test vectors through hardware.",
+            "Compare results to full software pipeline running on CPU."
+          ]
+        }
+      ],
+      "exitCriteria": [
+        "Design runs stably on the target board.",
+        "Multiple end-to-end test cases pass with correct classification and encryption behavior."
+      ]
+    },
+    {
+      "id": 6,
+      "name": "Evaluation, Optimization, and Documentation",
+      "goal": "Quantify performance, refine trade-offs, and finalize documentation for presentation/competition.",
+      "tasks": [
+        {
+          "id": "6.1",
+          "title": "Performance measurement",
+          "steps": [
+            "Measure latency per inference for each P value.",
+            "Measure throughput (samples per second).",
+            "Measure resource usage (LUT, FF, DSP, BRAM).",
+            "Measure power consumption (tool estimates and, if possible, board-level measurements)."
+          ]
+        },
+        {
+          "id": "6.2",
+          "title": "CPU vs FPGA comparison",
+          "steps": [
+            "Implement CPU-only baseline with same quantized MLP and feature extraction.",
+            "Measure latency and throughput on CPU and, if feasible, power.",
+            "Compute speedup and energy savings vs hardware implementation."
+          ]
+        },
+        {
+          "id": "6.3",
+          "title": "Optimization passes",
+          "steps": [
+            "Explore different P configurations and clock frequencies.",
+            "Optimize BRAM and DSP sharing strategies.",
+            "Tune pipeline depth versus timing closure."
+          ]
+        },
+        {
+          "id": "6.4",
+          "title": "Documentation & artifacts",
+          "steps": [
+            "Update README.md with final performance numbers.",
+            "Update docs/ with block diagrams, pipeline diagrams, and trade-off plots.",
+            "Prepare slides/poster/demo script for presentations.",
+            "Write a short summary emphasizing edge security (ASCON), configurable parallel architecture, and medical relevance."
+          ]
+        }
+      ],
+      "exitCriteria": [
+        "Clear, quantified story of latency, throughput, power, and accuracy.",
+        "Documented area vs performance trade-offs for different P.",
+        "Documented security benefits of on-device ASCON-wrapped inference.",
+        "Project ready for submission/presentation."
+      ]
+    }
+  ],
+  "usage": {
+    "newContributor": "Start with context.md and Phase 1 tasks to understand the model and reference flow.",
+    "hardwareContributor": "Focus on Phases 2–4, especially MAC array design, pipelining, and ASCON integration.",
+    "systemDemoContributor": "Focus on Phases 5–6 to get the design running on board and polish evaluation and documentation."
+  }
+}
+

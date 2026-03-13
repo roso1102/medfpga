@@ -1,0 +1,182 @@
+{
+  "project": {
+    "name": "Secure Adaptive Edge Medical AI Accelerator",
+    "shortDescription": "Secure FPGA-based edge medical AI accelerator for real-time vital-sign analysis with ASCON-128 authenticated encryption and quantized MLP in Verilog RTL.",
+    "version": "0.1.0",
+    "stakeholders": [
+      "Hardware design team",
+      "ML/algorithm team",
+      "Embedded/firmware team",
+      "Security/cryptography reviewers",
+      "Competition/judging committee"
+    ]
+  },
+  "1_introduction": {
+    "1.1_purpose": "Define functional and non-functional requirements for the Secure Adaptive Edge Medical AI Accelerator, which performs real-time analysis of patient vital-sign data on FPGA hardware with integrated ASCON-128 encryption and a quantized MLP neural network.",
+    "1.2_scope": "The system ingests encrypted physiological data from a PPG-like sensor, decrypts it on FPGA using ASCON-128, extracts features, optionally applies an early anomaly gate, runs a quantized INT8 MLP (6-32-4) accelerator, re-encrypts the diagnosis, and exposes results to a host processor for monitoring and evaluation.",
+    "1.3_definitions": {
+      "PPG": "Photoplethysmogram, an optical measurement used to derive heart rate and oxygen saturation.",
+      "MLP": "Multi-Layer Perceptron neural network with fully-connected layers.",
+      "INT8_fixed_point": "8-bit signed fixed-point representation used for weights, activations, and intermediate results.",
+      "ASCON-128": "NIST-standard lightweight AEAD cipher used for encrypting and authenticating medical data.",
+      "FPGA": "Field-Programmable Gate Array used to implement the accelerator in hardware."
+    },
+    "1.4_references": [
+      "context.md (project concept document)",
+      "README.md (project overview)",
+      "roadmap.md (development plan)",
+      "NIST Lightweight Cryptography: ASCON-128 specification"
+    ]
+  },
+  "2_overall_description": {
+    "2.1_product_perspective": "The accelerator is a hardware IP block integrated into an FPGA-based SoC (e.g., Zynq). It is a coprocessor that offloads encrypted vital-sign analysis from the CPU, providing low-latency, low-power inference with hardware-enforced data confidentiality.",
+    "2.2_user_classes": [
+      "FPGA/RTL designers",
+      "Embedded/firmware developers",
+      "ML/algorithm engineers",
+      "System integrators and demo owners"
+    ],
+    "2.3_general_constraints": [
+      "Limited FPGA resources: LUTs, FFs, BRAM, DSP blocks.",
+      "Target clock frequency in the range of 100–150 MHz.",
+      "Power budget below 1 W for the accelerator block.",
+      "Encrypted data must never appear in plaintext outside FPGA programmable logic.",
+      "Design must be implementable using Vivado RTL flow."
+    ],
+    "2.4_assumptions_and_dependencies": [
+      "A PPG front-end or equivalent data source is available to provide raw vital-sign measurements or pre-recorded samples.",
+      "A CPU or host processor is available to configure keys/nonces and orchestrate data transfer.",
+      "A trained and quantized MLP model (6-32-4) and feature extraction algorithm are provided by the ML team.",
+      "A reference ASCON-128 implementation is available in software for verification."
+    ]
+  },
+  "3_system_features": [
+    {
+      "id": "F1",
+      "name": "Encrypted Input Ingestion",
+      "description": "Ingests encrypted vital-sign data frames into the FPGA pipeline.",
+      "functionalRequirements": [
+        "F1.1 The system shall accept encrypted data blocks using a defined streaming or memory-mapped interface.",
+        "F1.2 The system shall support configuration of ASCON-128 key and nonce via a secure interface.",
+        "F1.3 The system shall validate integrity/authenticity of incoming ciphertext using ASCON-128."
+      ]
+    },
+    {
+      "id": "F2",
+      "name": "ASCON-128 Decryption",
+      "description": "Decrypts incoming encrypted medical data using ASCON-128 AEAD.",
+      "functionalRequirements": [
+        "F2.1 The decryption core shall implement ASCON-128 per the NIST specification.",
+        "F2.2 The decryption core shall output plaintext only inside FPGA programmable logic and never to external memory.",
+        "F2.3 The decryption core shall expose error status for failed authentication (e.g., tag mismatch)."
+      ]
+    },
+    {
+      "id": "F3",
+      "name": "Feature Extraction",
+      "description": "Extracts a 6-element feature vector from decrypted PPG/vital-sign data.",
+      "functionalRequirements": [
+        "F3.1 The system shall compute HR, HRV, SpO2, RR interval, pulse amplitude, and motion noise level from the input stream.",
+        "F3.2 The feature extraction module shall use fixed-point arithmetic compatible with the MLP accelerator.",
+        "F3.3 The feature extraction module shall output feature vectors at a defined sampling interval or window size."
+      ]
+    },
+    {
+      "id": "F4",
+      "name": "Early Anomaly Detection Gate",
+      "description": "Implements a hardware gate that bypasses full AI inference when vital signs are clearly normal.",
+      "functionalRequirements": [
+        "F4.1 The early gate shall evaluate configurable threshold conditions on the feature vector (e.g., HR range, SpO2 threshold, HRV stability).",
+        "F4.2 If all conditions indicate normal status, the system shall output the NORMAL class without invoking the MLP accelerator.",
+        "F4.3 If any condition indicates potential anomaly, the feature vector shall be forwarded to the MLP accelerator."
+      ]
+    },
+    {
+      "id": "F5",
+      "name": "Quantized MLP Accelerator",
+      "description": "Performs INT8 fixed-point inference using a 6-32-4 MLP implemented as a MAC-based accelerator.",
+      "functionalRequirements": [
+        "F5.1 The accelerator shall implement a fully connected MLP with 6 inputs, 32 hidden neurons, and 4 output neurons.",
+        "F5.2 The accelerator shall use INT8 fixed-point weights and activations with a defined accumulator width.",
+        "F5.3 The accelerator shall support configurable parallelism P ∈ {1, 4, 8} for MAC operations.",
+        "F5.4 The accelerator shall include an activation function (e.g., ReLU) for the hidden layer.",
+        "F5.5 The accelerator shall expose status/handshake signals for valid/ready data transfer."
+      ]
+    },
+    {
+      "id": "F6",
+      "name": "Classification and Output Selection",
+      "description": "Selects the most likely diagnosis class from MLP outputs.",
+      "functionalRequirements": [
+        "F6.1 The system shall compute the argmax over the 4 output scores.",
+        "F6.2 The system shall map the argmax index to one of the classes: Normal, Tachycardia, Bradycardia, Hypoxia.",
+        "F6.3 The system shall provide the selected class and optionally the raw scores to the encryption module."
+      ]
+    },
+    {
+      "id": "F7",
+      "name": "ASCON-128 Encryption of Diagnosis",
+      "description": "Encrypts diagnosis results before they leave the FPGA.",
+      "functionalRequirements": [
+        "F7.1 The system shall encrypt diagnosis results using ASCON-128 before sending them off-chip.",
+        "F7.2 The encryption module shall support associated data if needed (e.g., metadata, timestamps).",
+        "F7.3 The encryption module shall output ciphertext and authentication tag over a defined interface."
+      ]
+    },
+    {
+      "id": "F8",
+      "name": "Configurable Parallelism and Pipelining",
+      "description": "Provides tunable MAC parallelism and pipelined execution to explore area–latency trade-offs.",
+      "functionalRequirements": [
+        "F8.1 The system shall allow configuration of MAC parallelism P among at least {1, 4, 8}.",
+        "F8.2 The system shall implement a pipelined data path allowing multiple samples to be processed concurrently in different stages.",
+        "F8.3 The system shall report performance metrics (e.g., cycles per inference) per configuration during evaluation."
+      ]
+    }
+  ],
+  "4_external_interface_requirements": {
+    "4.1_hardware_interfaces": [
+      "Connection to sensor or host providing encrypted input data.",
+      "Connection to host processor (e.g., Zynq PS) for configuration, key management, and result retrieval.",
+      "Clock and reset inputs compatible with the chosen FPGA board."
+    ],
+    "4.2_software_interfaces": [
+      "Firmware API on the host to load keys/nonces and initiate inference.",
+      "Python or C harness to provide test vectors and verify outputs against software reference."
+    ],
+    "4.3_communication_interfaces": [
+      "AXI or AXI-Stream style interfaces between accelerator and processing system (board-dependent).",
+      "Optional UART/Ethernet link for demo/control from a PC."
+    ]
+  },
+  "5_nonfunctional_requirements": {
+    "5.1_performance": [
+      "Target inference latency < 1 ms per sample at nominal clock frequency.",
+      "Target clock frequency between 100 MHz and 150 MHz.",
+      "Target speedup of 10–20x over a CPU-only implementation for representative workloads."
+    ],
+    "5.2_reliability": [
+      "The accelerator shall produce bit-accurate results matching the fixed-point software reference for all validated test vectors.",
+      "The ASCON-128 implementation shall correctly detect and report authentication failures."
+    ],
+    "5.3_security": [
+      "Plaintext patient data shall exist only within FPGA programmable logic; no plaintext is stored in external memory.",
+      "Keys and nonces shall not be exposed on unsecured debug interfaces.",
+      "All external data shall be encrypted and authenticated using ASCON-128."
+    ],
+    "5.4_usability": [
+      "The system shall provide clear documentation (README, roadmap, and interface specifications).",
+      "Example scripts shall be provided to run reference tests and compare CPU vs FPGA performance."
+    ],
+    "5.5_portability": [
+      "The design shall be portable across at least one of PYNQ, ZedBoard, or Zybo with minimal board-specific changes."
+    ]
+  },
+  "6_future_enhancements": [
+    "Support additional health classes or multi-label outputs.",
+    "Add adaptive thresholds or learning-based anomaly gating logic.",
+    "Integrate additional sensors (e.g., ECG, accelerometer) into the feature set.",
+    "Support dynamic reconfiguration of model parameters at runtime."
+  ]
+}
+
